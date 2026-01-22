@@ -9,9 +9,59 @@ const port = process.env.PORT || 3000;
 app.use(cors());
 app.use(express.json())
 
+
+// for verify accessToken
+const admin = require("firebase-admin");
+const serviceAccount = require("./serviceAccountKey.json");
+admin.initializeApp({
+    credential: admin.credential.cert(serviceAccount)
+});
+
+
+const verifyFirebaseToken = async (req, res, next) => {
+    // get the authorization from client
+    const authorization = req.headers.authorization;
+    
+    // check the the authorization 
+    if (!authorization) {
+        console.log("error in authorization checking section")
+        return res.status(401).send({ message: "unauthorized access" })
+    }
+
+    // get the access token from authorization
+    const token = authorization.split(" ")[1];
+
+    // check the access token 
+    if (!token) {
+        console.log("error in token checking section")
+        return res.status(401).send({ message: "unauthorized access" })
+    }
+
+    // verify the access token real or wrong
+    try {
+        console.log("enter the try section")
+        const userInfo = await admin.auth().verifyIdToken(token);
+        console.log("after get the userInfo")
+        req.token_email = userInfo.email;
+        next();
+    } catch (error) {
+        console.log("error in catch section")
+        return res.status(401).send({ message: "unauthorized access" })
+    }
+}
+
+const verifyEmail = (req, res, next) => {
+    if (req.query.email !== req.token_email) {
+        return res.status(403).send({message: "forbidden access"})
+    }
+    next();
+}
+
+
+
+
 const uri = `mongodb+srv://${process.env.DB_USER}:${process.env.DB_PASS}@cluster0.0eh4pca.mongodb.net/?appName=Cluster0`;
-// mongodb + srv://<db_username>:<db_password>@cluster0.0eh4pca.mongodb.net/?appName=Cluster0
-// mongodb+srv://<db_username>:<db_password>@cluster0.0eh4pca.mongodb.net/?appName=Cluster0
+
 
 const client = new MongoClient(uri, {
     serverApi: {
@@ -109,10 +159,13 @@ async function run() {
         })
 
         // bids related apis
-        app.get('/bids', async (req, res) => {
+        app.get('/bids', verifyFirebaseToken, verifyEmail, async (req, res) => {
             const email = req.query.email;
             const query = {};
             if (email) {
+                // if (email !== req.token_email) {
+                //     return res.status(403).send({ message: "forbidden access" })
+                // }
                 query.buyer_email = email;
             }
 
@@ -173,11 +226,3 @@ app.listen(port, () => {
     console.log(`Smart server is running on port: ${port}`)
 })
 
-// client.connect()
-//     .then(() => {
-//         app.listen(port, () => {
-//             console.log(`Smart server is running now on port: ${port}`)
-//         })
-
-//     })
-//     .catch(console.dir)
