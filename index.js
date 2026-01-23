@@ -4,6 +4,7 @@ require('dotenv').config()
 const { MongoClient, ServerApiVersion, ObjectId } = require('mongodb');
 const app = express();
 const port = process.env.PORT || 3000;
+const jwt = require('jsonwebtoken');
 
 // middleware
 app.use(cors());
@@ -18,10 +19,11 @@ admin.initializeApp({
 });
 
 
+// jwt authentication using firebase token
 const verifyFirebaseToken = async (req, res, next) => {
     // get the authorization from client
     const authorization = req.headers.authorization;
-    
+
     // check the the authorization 
     if (!authorization) {
         console.log("error in authorization checking section")
@@ -50,9 +52,38 @@ const verifyFirebaseToken = async (req, res, next) => {
     }
 }
 
+
+// verify jwt token using jwt token
+const verifyJWTToken = (req, res, next) => {
+    const authorization = req.headers.authorization;
+    if (!authorization) {
+        return res.status(401).send({ message: "unauthorized access" })
+    }
+
+    const token = authorization.split(" ")[1];
+    if (!token) {
+        return res.status(401).send({ message: "unauthorized access" })
+    }
+
+    try {
+        jwt.verify(token, process.env.SECRET_KEY, (err, decodedInfo) => {
+            if (err) {
+                return res.status(401).send({ message: "unauthorized access" })
+            }
+
+            req.token_email = decodedInfo.email;
+            next();
+        })
+    }
+    catch {
+        return res.status(401).send({message: "unauthorized access"})
+    }
+}
+
+// verify email for authentitcation
 const verifyEmail = (req, res, next) => {
     if (req.query.email !== req.token_email) {
-        return res.status(403).send({message: "forbidden access"})
+        return res.status(403).send({ message: "forbidden access" })
     }
     next();
 }
@@ -83,6 +114,13 @@ async function run() {
         const productsCollection = db.collection('products');
         const bidsCollection = db.collection('bids');
         const usersCollection = db.collection('users');
+
+        // jwt authentication api's
+        app.post("/getToken", (req, res) => {
+            const token = jwt.sign(req.body, process.env.SECRET_KEY, { expiresIn: "1h" })
+            res.send({ token: token })
+        })
+
 
         // USERS APIs
         app.post('/users', async (req, res) => {
@@ -158,7 +196,23 @@ async function run() {
             res.send(result);
         })
 
-        // bids related apis
+        // bids related apis using jwt token
+        app.get('/bids', verifyJWTToken, verifyEmail, async (req, res) => {
+            const email = req.query.email;
+            const query = {};
+            if (email) {
+                // if (email !== req.token_email) {
+                //     return res.status(403).send({ message: "forbidden access" })
+                // }
+                query.buyer_email = email;
+            }
+
+            const cursor = bidsCollection.find(query);
+            const result = await cursor.toArray();
+            res.send(result);
+        })
+
+        // bids related apis using firebase token
         app.get('/bids', verifyFirebaseToken, verifyEmail, async (req, res) => {
             const email = req.query.email;
             const query = {};
